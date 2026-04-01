@@ -27,6 +27,7 @@ import re
 import subprocess
 import sys
 import html as html_module
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Optional
@@ -38,11 +39,9 @@ CATEGORIES = {
         "label": "Process",
         "color": "#7c6af7",
         "predicate": (
-            'subsystem == "com.apple.kernel" OR '
-            'subsystem == "com.apple.launchd" OR '
-            'subsystem == "com.apple.xpc" OR '
-            'eventMessage CONTAINS[c] "exec" OR '
-            'eventMessage CONTAINS[c] "spawn"'
+            '(process == "launchd" AND messageType >= 16) OR '
+            'process == "launchctl" OR '
+            '(sender == "kernel" AND messageType >= 16)'
         ),
     },
     "auth": {
@@ -53,7 +52,6 @@ CATEGORIES = {
             'subsystem == "com.apple.opendirectory" OR '
             'process == "login" OR process == "sshd" OR '
             'process == "screensaver" OR '
-            'eventMessage CONTAINS[c] "authenticated" OR '
             'eventMessage CONTAINS[c] "authentication failed"'
         ),
     },
@@ -61,20 +59,19 @@ CATEGORIES = {
         "label": "Network",
         'color': "#3bc9c9",
         "predicate": (
-            'subsystem == "com.apple.network" OR '
             'process == "socketfilterfw" OR '
             'subsystem == "com.apple.networkextension" OR '
-            'eventMessage CONTAINS[c] "connection" AND (process == "socketfilterfw" OR subsystem == "com.apple.network")'
+            '(subsystem == "com.apple.network" AND messageType == 16) OR '
+            '(subsystem == "com.apple.network" AND messageType == 17)'
         ),
     },
     "applaunch": {
         "label": "App Launch",
         "color": "#f5a623",
         "predicate": (
-            'subsystem == "com.apple.runningboard" OR '
-            'subsystem == "com.apple.coreservices" OR '
-            'subsystem == "com.apple.launchservices" OR '
-            'eventMessage CONTAINS[c] "launched" AND subsystem == "com.apple.runningboard"'
+            '(subsystem == "com.apple.runningboard" AND messageType >= 16) OR '
+            '(subsystem == "com.apple.launchservices" AND messageType >= 16) OR '
+            '(subsystem == "com.apple.runningboard" AND eventMessage CONTAINS[c] "Terminated")'
         ),
     },
     "sudo": {
@@ -83,9 +80,7 @@ CATEGORIES = {
         "predicate": (
             'process == "sudo" OR process == "su" OR '
             'process == "osascript" OR '
-            'eventMessage CONTAINS[c] "TTY=" OR '
-            'eventMessage CONTAINS[c] "COMMAND=" OR '
-            'eventMessage CONTAINS[c] "privilege"'
+            '(eventMessage CONTAINS "TTY=" AND eventMessage CONTAINS "COMMAND=")'
         ),
     },
     "appfirewall": {
@@ -93,20 +88,23 @@ CATEGORIES = {
         "color": "#4caf8a",
         "predicate": (
             'process == "socketfilterfw" OR '
-            'subsystem == "com.apple.alf" OR '
-            'eventMessage CONTAINS[c] "deny" AND process == "socketfilterfw"'
+            'subsystem == "com.apple.alf"'
         ),
     },
 }
 
 # Time range for --live mode
 DEFAULT_HOURS = 24
+DEFAULT_TIMEOUT = 300  # seconds per category query
+DEFAULT_MAX_EVENTS = 50000  # cap total events to keep HTML usable
 
 # ─── Log collection ───────────────────────────────────────────────────────────
 
-def run_log_show(predicate: str, source: Optional[str], hours: int, category: str) -> list[dict]:
+def run_log_show(predicate: str, source: Optional[str], hours: int, category: str, timeout: int = DEFAULT_TIMEOUT, log_levels: list[str] = None) -> list[dict]:
     """Run `log show` for a given predicate and return parsed JSON entries."""
-    cmd = ["log", "show", "--style", "json", "--info", "--debug"]
+    cmd = ["log", "show", "--style", "json"]
+    if log_levels:
+        cmd.extend(log_levels)
 
     if source:
         cmd += ["--archive", source]
@@ -120,7 +118,7 @@ def run_log_show(predicate: str, source: Optional[str], hours: int, category: st
 
     try:
         result = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=120
+            cmd, capture_output=True, text=True, timeout=timeout
         )
         if result.returncode != 0 and result.returncode != 1:
             print(f"  [{category}] Warning: exit {result.returncode}: {result.stderr[:200]}")
@@ -147,7 +145,7 @@ def run_log_show(predicate: str, source: Optional[str], hours: int, category: st
             return entries
 
     except subprocess.TimeoutExpired:
-        print(f"  [{category}] Timed out after 120s")
+        print(f"  [{category}] Timed out after {timeout}s — try reducing --hours or increasing --timeout")
     except FileNotFoundError:
         print("  ERROR: `log` binary not found. This tool requires macOS.")
         sys.exit(1)
@@ -155,28 +153,41 @@ def run_log_show(predicate: str, source: Optional[str], hours: int, category: st
     return []
 
 
-def collect_live(hours: int) -> list[dict]:
-    print(f"\n[+] Live collection — last {hours} hours")
+def _collect_category(cat_id: str, predicate: str, source: Optional[str], hours: int, timeout: int, log_levels: list[str] = None) -> list[dict]:
+    """Collect events for a single category (used as thread target)."""
+    raw = run_log_show(predicate, source, hours, cat_id, timeout=timeout, log_levels=log_levels)
+    for e in raw:
+        e["_category"] = cat_id
+    print(f"  [{cat_id}] → {len(raw):,} events")
+    return raw
+
+
+def collect_live(hours: int, timeout: int = DEFAULT_TIMEOUT, log_levels: list[str] = None) -> list[dict]:
+    print(f"\n[+] Live collection — last {hours} hours (parallel, {timeout}s timeout per category)")
     events = []
-    for cat_id, cat in CATEGORIES.items():
-        raw = run_log_show(cat["predicate"], None, hours, cat_id)
-        for e in raw:
-            e["_category"] = cat_id
-        events.extend(raw)
+    with ThreadPoolExecutor(max_workers=len(CATEGORIES)) as pool:
+        futures = {
+            pool.submit(_collect_category, cat_id, cat["predicate"], None, hours, timeout, log_levels): cat_id
+            for cat_id, cat in CATEGORIES.items()
+        }
+        for fut in as_completed(futures):
+            events.extend(fut.result())
     return events
 
 
-def collect_archive(archive_path: str) -> list[dict]:
-    print(f"\n[+] Archive collection — {archive_path}")
+def collect_archive(archive_path: str, timeout: int = DEFAULT_TIMEOUT, log_levels: list[str] = None) -> list[dict]:
+    print(f"\n[+] Archive collection — {archive_path} (parallel, {timeout}s timeout per category)")
     if not os.path.exists(archive_path):
         print(f"  ERROR: archive not found: {archive_path}")
         sys.exit(1)
     events = []
-    for cat_id, cat in CATEGORIES.items():
-        raw = run_log_show(cat["predicate"], archive_path, 0, cat_id)
-        for e in raw:
-            e["_category"] = cat_id
-        events.extend(raw)
+    with ThreadPoolExecutor(max_workers=len(CATEGORIES)) as pool:
+        futures = {
+            pool.submit(_collect_category, cat_id, cat["predicate"], archive_path, 0, timeout, log_levels): cat_id
+            for cat_id, cat in CATEGORIES.items()
+        }
+        for fut in as_completed(futures):
+            events.extend(fut.result())
     return events
 
 
@@ -230,7 +241,7 @@ def categorise_event(e: dict) -> str:
     msg_l = msg.lower()
     if any(k in msg_l for k in ("authenticated", "authentication", "logon", "login")):
         return "auth"
-    if any(k in msg_l for k in ("tty=", "command=", "privilege")):
+    if "tty=" in msg_l and "command=" in msg_l:
         return "sudo"
     if any(k in msg_l for k in ("launched", "terminated", "exec")):
         return "applaunch"
@@ -1059,6 +1070,10 @@ def main():
     mode.add_argument("--json", metavar="PATH", nargs="+", help="Pre-collected JSON file(s) from log show --style json")
 
     parser.add_argument("--hours", type=int, default=DEFAULT_HOURS, help=f"Hours to look back in --live mode (default: {DEFAULT_HOURS})")
+    parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help=f"Timeout in seconds per category query (default: {DEFAULT_TIMEOUT})")
+    parser.add_argument("--max-events", type=int, default=DEFAULT_MAX_EVENTS, help=f"Cap total events to keep HTML manageable (default: {DEFAULT_MAX_EVENTS}, 0=unlimited)")
+    parser.add_argument("--info", action="store_true", help="Include info-level log messages (more events, slower)")
+    parser.add_argument("--debug", action="store_true", help="Include info+debug-level log messages (many more events, much slower)")
     parser.add_argument("--output", metavar="PATH", default="timeline.html", help="Output HTML file (default: timeline.html)")
 
     args = parser.parse_args()
@@ -1067,17 +1082,23 @@ def main():
     print("  macOS Unified Log Timeline Generator")
     print("=" * 60)
 
+    log_levels = []
+    if args.debug:
+        log_levels = ["--info", "--debug"]
+    elif args.info:
+        log_levels = ["--info"]
+
     if args.live:
         if sys.platform != "darwin":
             print("ERROR: --live mode requires macOS.")
             sys.exit(1)
-        raw = collect_live(args.hours)
+        raw = collect_live(args.hours, timeout=args.timeout, log_levels=log_levels)
         source_desc = f"Live collection — last {args.hours}h — {datetime.now().strftime('%Y-%m-%d %H:%M')}"
     elif args.archive:
         if sys.platform != "darwin":
             print("ERROR: --archive mode requires macOS.")
             sys.exit(1)
-        raw = collect_archive(args.archive)
+        raw = collect_archive(args.archive, timeout=args.timeout, log_levels=log_levels)
         source_desc = f"Archive: {Path(args.archive).name}"
     else:
         raw = load_json_files(args.json)
@@ -1088,6 +1109,10 @@ def main():
         sys.exit(0)
 
     events = normalise(raw)
+
+    if args.max_events > 0 and len(events) > args.max_events:
+        print(f"    ⚠ Capping from {len(events):,} to {args.max_events:,} events (use --max-events 0 for unlimited)")
+        events = events[:args.max_events]
 
     if not events:
         print("\n[!] No events after normalisation.")
