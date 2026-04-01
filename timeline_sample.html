@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>macOS Unified Log Timeline</title>
+<style>
+@import url('data:text/css,');
+
+:root {
+  --bg:        #0d0f14;
+  --bg2:       #13161e;
+  --bg3:       #1a1e28;
+  --bg4:       #21263a;
+  --border:    #2a2f42;
+  --border2:   #353c55;
+  --text:      #c8cdd8;
+  --text2:     #7b8299;
+  --text3:     #4e5470;
+  --accent:    #5b6ef5;
+  --mono:      'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
+  --sans:      'IBM Plex Sans', 'SF Pro Display', system-ui, sans-serif;
+
+  --c-process:     #7c6af7;
+  --c-auth:        #f05d5d;
+  --c-network:     #3bc9c9;
+  --c-applaunch:   #f5a623;
+  --c-sudo:        #ff6b35;
+  --c-appfirewall: #4caf8a;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: var(--sans);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  min-height: 100vh;
+}
+
+/* ── Header ── */
+header {
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  padding: 18px 28px 14px;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+
+.header-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brand-icon {
+  width: 28px;
+  height: 28px;
+  background: var(--accent);
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+
+.brand-text h1 {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+  letter-spacing: 0.04em;
+}
+
+.brand-text p {
+  font-size: 11px;
+  color: var(--text2);
+  margin-top: 1px;
+}
+
+.meta {
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text3);
+  line-height: 1.7;
+}
+
+/* ── Stats bar ── */
+.stats-bar {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+.stat-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 3px 10px 3px 7px;
+  font-family: var(--mono);
+  font-size: 11px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+  user-select: none;
+}
+
+.stat-pill:hover { background: var(--bg4); border-color: var(--border2); }
+.stat-pill.active { border-color: var(--pill-color); background: color-mix(in srgb, var(--pill-color) 12%, var(--bg3)); }
+
+.stat-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pill-color);
+  flex-shrink: 0;
+}
+
+.stat-count {
+  color: #fff;
+  font-weight: 600;
+}
+
+.stat-label { color: var(--text2); }
+
+.total-pill {
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 3px 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text2);
+}
+
+.total-pill span { color: #fff; font-weight: 600; }
+
+/* ── Controls ── */
+.controls {
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  padding: 10px 28px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.search-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 200px;
+  max-width: 360px;
+}
+
+.search-wrap svg {
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text3);
+  pointer-events: none;
+}
+
+#search {
+  width: 100%;
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px 6px 30px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text);
+  outline: none;
+  transition: border-color 0.15s;
+}
+
+#search:focus { border-color: var(--accent); }
+#search::placeholder { color: var(--text3); }
+
+.ctrl-group {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.ctrl-label {
+  font-size: 11px;
+  color: var(--text3);
+  font-family: var(--mono);
+}
+
+select {
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text);
+  outline: none;
+  cursor: pointer;
+}
+
+select:focus { border-color: var(--accent); }
+
+.btn {
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 12px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text2);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.btn:hover { color: var(--text); border-color: var(--border2); background: var(--bg4); }
+.btn.primary { border-color: var(--accent); color: var(--accent); }
+.btn.primary:hover { background: color-mix(in srgb, var(--accent) 15%, var(--bg3)); }
+
+/* ── Main layout ── */
+.main {
+  padding: 20px 28px;
+  max-width: 1400px;
+}
+
+/* ── Result info ── */
+.result-info {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text3);
+  margin-bottom: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+/* ── Timeline ── */
+.timeline {
+  position: relative;
+}
+
+.timeline-track {
+  position: absolute;
+  left: 3px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border);
+}
+
+.event-row {
+  display: flex;
+  gap: 0;
+  margin-bottom: 1px;
+  position: relative;
+}
+
+.event-node {
+  flex-shrink: 0;
+  width: 20px;
+  display: flex;
+  align-items: flex-start;
+  padding-top: 11px;
+  position: relative;
+  z-index: 1;
+}
+
+.event-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dot-color);
+  border: 1px solid var(--bg);
+  flex-shrink: 0;
+  margin-left: 0;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dot-color) 25%, transparent);
+}
+
+.event-card {
+  flex: 1;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 8px 12px;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+  min-width: 0;
+}
+
+.event-card:hover {
+  background: var(--bg3);
+  border-color: var(--border2);
+}
+
+.event-card.expanded {
+  border-color: var(--dot-color);
+  background: var(--bg3);
+}
+
+.event-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.event-ts {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text3);
+  flex-shrink: 0;
+  min-width: 136px;
+}
+
+.event-badge {
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--badge-color) 18%, var(--bg4));
+  color: var(--badge-color);
+  border: 1px solid color-mix(in srgb, var(--badge-color) 35%, transparent);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.event-proc {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: #7fabd8;
+  flex-shrink: 0;
+}
+
+.event-pid {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text3);
+  flex-shrink: 0;
+}
+
+.severity-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.sev-high { background: #f05d5d; }
+.sev-medium { background: #f5a623; }
+.sev-low { background: var(--text3); }
+
+.event-msg {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text);
+  margin-top: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.event-detail {
+  display: none;
+  margin-top: 10px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.event-card.expanded .event-detail { display: block; }
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 3px 12px;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.detail-key { color: var(--text3); }
+.detail-val { color: var(--text); word-break: break-all; }
+
+.detail-msg {
+  margin-top: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 8px 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: #a8d0a0;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+/* ── Empty state ── */
+.empty-state {
+  text-align: center;
+  padding: 60px 20px;
+  font-family: var(--mono);
+  color: var(--text3);
+}
+
+.empty-state .big { font-size: 32px; margin-bottom: 12px; }
+
+/* ── Footer ── */
+footer {
+  border-top: 1px solid var(--border);
+  padding: 14px 28px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text3);
+  display: flex;
+  justify-content: space-between;
+  margin-top: 40px;
+}
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--bg2); }
+::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+
+/* ── Print ── */
+@media print {
+  header { position: static; }
+  .controls { display: none; }
+  .event-card { break-inside: avoid; cursor: default; }
+  .event-detail { display: block !important; }
+  body { background: #fff; color: #111; }
+  :root {
+    --bg: #fff; --bg2: #f8f8f8; --bg3: #f0f0f0; --bg4: #e8e8e8;
+    --border: #ddd; --border2: #ccc;
+    --text: #111; --text2: #444; --text3: #888;
+  }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-top">
+    <div class="brand">
+      <div class="brand-icon">⬡</div>
+      <div class="brand-text">
+        <h1>macOS Unified Log — Security Timeline</h1>
+        <p id="source-desc">JSON input: sample_events.json</p>
+      </div>
+    </div>
+    <div class="meta">
+      <div>Generated: 2026-04-01 17:50:27</div>
+      <div id="range-display">—</div>
+    </div>
+  </div>
+  <div class="stats-bar" id="stats-bar">
+    <div class="total-pill">Total: <span id="total-count">0</span></div>
+  </div>
+</header>
+
+<div class="controls">
+  <div class="search-wrap">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+    </svg>
+    <input type="text" id="search" placeholder="Filter by message, process, subsystem…" autocomplete="off">
+  </div>
+
+  <div class="ctrl-group">
+    <span class="ctrl-label">severity</span>
+    <select id="sev-filter">
+      <option value="all">all</option>
+      <option value="high">high</option>
+      <option value="medium">medium</option>
+      <option value="low">low</option>
+    </select>
+  </div>
+
+  <div class="ctrl-group">
+    <span class="ctrl-label">sort</span>
+    <select id="sort-order">
+      <option value="asc">oldest first</option>
+      <option value="desc">newest first</option>
+    </select>
+  </div>
+
+  <div class="ctrl-group">
+    <span class="ctrl-label">limit</span>
+    <select id="limit-select">
+      <option value="200">200</option>
+      <option value="500">500</option>
+      <option value="1000">1000</option>
+      <option value="0">all</option>
+    </select>
+  </div>
+
+  <button class="btn primary" onclick="window.print()">⎙ Print / Export PDF</button>
+  <button class="btn" onclick="clearFilters()">Reset filters</button>
+</div>
+
+<div class="main">
+  <div class="result-info">
+    <span id="result-count">Loading…</span>
+    <span id="time-range-info"></span>
+  </div>
+  <div class="timeline" id="timeline">
+    <div class="timeline-track"></div>
+    <div id="events-container"></div>
+  </div>
+  <div class="empty-state" id="empty-state" style="display:none">
+    <div class="big">◌</div>
+    <div>No events match the current filters</div>
+  </div>
+</div>
+
+<footer>
+  <span>macos_log_timeline · github.com/your-org/macos-log-timeline</span>
+  <span>macOS Unified Log — com.apple.kernel · com.apple.authd · com.apple.launchd · com.apple.network · com.apple.runningboard</span>
+</footer>
+
+<script>
+const ALL_EVENTS = [{"ts": "2025-04-01T08:02:30+00:00", "ts_display": "2025-04-01 08:02:30", "ts_ms": 1743494550000, "category": "auth", "severity": "medium", "process": "screensaver", "pid": "4112", "subsystem": "com.apple.authd", "log_category": "default", "message": "Screen unlocked by user daniel (uid=501)", "raw_level": "warning"}, {"ts": "2025-04-01T08:03:32+00:00", "ts_display": "2025-04-01 08:03:32", "ts_ms": 1743494612000, "category": "process", "severity": "low", "process": "launchd", "pid": "9035", "subsystem": "com.apple.launchd", "log_category": "default", "message": "Endpoint has been activated through legacy launch(3) APIs: com.apple.xpc", "raw_level": "default"}, {"ts": "2025-04-01T08:07:18+00:00", "ts_display": "2025-04-01 08:07:18", "ts_ms": 1743494838000, "category": "auth", "severity": "medium", "process": "screensaver", "pid": "620", "subsystem": "com.apple.authd", "log_category": "default", "message": "Authentication: touchid succeeded for user daniel", "raw_level": "warning"}, {"ts": "2025-04-01T08:09:19+00:00", "ts_display": "2025-04-01 08:09:19", "ts_ms": 1743494959000, "category": "auth", "severity": "high", "process": "sshd", "pid": "3911", "subsystem": "com.apple.opendirectory", "log_category": "default", "message": "Invalid user admin from 185.220.101.47 port 52144", "raw_level": "error"}, {"ts": "2025-04-01T08:09:42+00:00", "ts_display": "2025-04-01 08:09:42", "ts_ms": 1743494982000, "category": "appfirewall", "severity": "medium", "process": "socketfilterfw", "pid": "9295", "subsystem": "com.apple.alf", "log_category": "default", "message": "Allow com.apple.curl to 1.1.1.1:443", "raw_level": "warning"}, {"ts": "2025-04-01T08:13:26+00:00", "ts_display": "2025-04-01 08:13:26", "ts_ms": 1743495206000, "category": "process", "severity": "low", "process": "launchd", "pid": "3711", "subsystem": "com.apple.launchd", "log_category": "default", "message": "Service com.apple.symptomsd spawned with pid 3291", "raw_level": "default"}, {"ts": "2025-04-01T08:15:58+00:00", "ts_display": "2025-04-01 08:15:58", "ts_ms": 1743495358000, "category": "applaunch", "severity": "low", "process": "runningboardd", "pid": "206", "subsystem": "com.apple.runningboard", "log_category": "default", "message": "Application com.apple.finder launched with pid 312", "raw_level": "default"}, {"ts": "2025-04-01T08:19:02+00:00", "ts_display": "2025-04-01 08:19:02", "ts_ms": 1743495542000, "category": "sudo", "severity": "high", "process": "sudo", "pid": "4652", "subsystem": "com.apple.security", "log_category": "default", "message": "daniel : TTY=ttys002 ; PWD=/var/log ; USER=root ; COMMAND=/usr/bin/tail -f system.log", "raw_level": "error"}, {"ts": "2025-04-01T08:22:04+00:00", "ts_display": "2025-04-01 08:22:04", "ts_ms": 1743495724000, "category": "sudo", "severity": "high", "process": "sudo", "pid": "1774", "subsystem": "com.apple.security", "log_category": "default", "message": "TTY=ttys003 ; PWD=/tmp ; USER=root ; COMMAND=/usr/bin/python3 exploit.py", "raw_level": "error"}, {"ts": "2025-04-01T08:23:03+00:00", "ts_display": "2025-04-01 08:23:03", "ts_ms": 1743495783000, "category": "auth", "severity": "medium", "process": "screensaver", "pid": "5981", "subsystem": "com.apple.authd", "log_category": "default", "message": "Lock screen activated", "raw_level": "warning"}, {"ts": "2025-04-01T08:23:35+00:00", "ts_display": "2025-04-01 08:23:35", "ts_ms": 1743495815000, "category": "network", "severity": "high", "process": "socketfilterfw", "pid": "7627", "subsystem": "com.apple.alf", "log_category": "default", "message": "Deny nc(2342) connecting from 10.0.1.99:31337", "raw_level": "error"}, {"ts": "2025-04-01T08:26:58+00:00", "ts_display": "2025-04-01 08:26:58", "ts_ms": 1743496018000, "category": "appfirewall", "severity": "medium", "process": "socketfilterfw", "pid": "1391", "subsystem": "com.apple.alf", "log_category": "default", "message": "Deny com.apple.nc connecting from 192.168.1.0/24", "raw_level": "warning"}, {"ts": "2025-04-01T08:30:13+00:00", "ts_display": "2025-04-01 08:30:13", "ts_ms": 1743496213000, "category": "appfirewall", "severity": "medium", "process": "socketfilterfw", "pid": "9559", "subsystem": "com.apple.alf", "log_category": "default", "message": "Deny python3 outbound to 10.10.10.99:4444", "raw_level": "warning"}, {"ts": "2025-04-01T08:30:46+00:00", "ts_display": "2025-04-01 08:30:46", "ts_ms": 1743496246000, "category": "process", "severity": "low", "process": "launchd", "pid": "3833", "subsystem": "com.apple.launchd", "log_category": "default", "message": "Service com.apple.mdworker spawned", "raw_level": "default"}, {"ts": "2025-04-01T08:32:55+00:00", "ts_display": "2025-04-01 08:32:55", "ts_ms": 1743496375000, "category": "process", "severity": "medium", "process": "kernel", "pid": "1754", "subsystem": "com.apple.kernel", "log_category": "default", "message": "process suspicious_binary[9821] exceeded memory limit (512 MB)", "raw_level": "warning"}, {"ts": "2025-04-01T08:36:57+00:00", "ts_display": "2025-04-01 08:36:57", "ts_ms": 1743496617000, "category": "network", "severity": "low", "process": "configd", "pid": "6077", "subsystem": "com.apple.network", "log_category": "default", "message": "Interface en0 link state changed to active", "raw_level": "default"}, {"ts": "2025-04-01T08:40:08+00:00", "ts_display": "2025-04-01 08:40:08", "ts_ms": 1743496808000, "category": "sudo", "severity": "high", "process": "sudo", "pid": "3532", "subsystem": "com.apple.security", "log_category": "default", "message": "TTY=ttys001 ; PWD=/etc ; USER=root ; COMMAND=/bin/cat shadow", "raw_level": "error"}, {"ts": "2025-04-01T08:41:45+00:00", "ts_display": "2025-04-01 08:41:45", "ts_ms": 1743496905000, "category": "process", "severity": "medium", "process": "kernel", "pid": "8851", "subsystem": "com.apple.kernel", "log_category": "default", "message": "process suspicious_binary[9821] exceeded memory limit (512 MB)", "raw_level": "warning"}, {"ts": "2025-04-01T08:45:51+00:00", "ts_display": "2025-04-01 08:45:51", "ts_ms": 1743497151000, "category": "process", "severity": "low", "process": "launchd", "pid": "6316", "subsystem": "com.apple.launchd", "log_category": "default", "message": "Endpoint has been activated through legacy launch(3) APIs: com.apple.xpc", "raw_level": "default"}, {"ts": "2025-04-01T08:48:47+00:00", "ts_display": "2025-04-01 08:48:47", "ts_ms": 1743497327000, "category": "process", "severity": "medium", "process": "kernel", "pid": "1016", "subsystem": "com.apple.kernel", "log_category": "default", "message": "Sandbox: curl(7823) deny(1) file-read-data /etc/passwd", "raw_level": "warning"}, {"ts": "2025-04-01T08:51:38+00:00", "ts_display": "2025-04-01 08:51:38", "ts_ms": 1743497498000, "category": "process", "severity": "low", "process": "launchd", "pid": "6672", "subsystem": "com.apple.launchd", "log_category": "default", "message": "Service com.apple.mdworker spawned", "raw_level": "default"}, {"ts": "2025-04-01T08:53:36+00:00", "ts_display": "2025-04-01 08:53:36", "ts_ms": 1743497616000, "category": "process", "severity": "medium", "process": "kernel", "pid": "9392", "subsystem": "com.apple.kernel", "log_category": "default", "message": "process suspicious_binary[9821] exceeded memory limit (512 MB)", "raw_level": "warning"}, {"ts": "2025-04-01T08:58:01+00:00", "ts_display": "2025-04-01 08:58:01", "ts_ms": 1743497881000, "category": "network", "severity": "high", "process": "socketfilterfw", "pid": "6582", "subsystem": "com.apple.alf", "log_category": "default", "message": "Allow curl connecting to 93.184.216.34:443", "raw_level": "error"}, {"ts": "2025-04-01T09:00:26+00:00", "ts_display": "2025-04-01 09:00:26", "ts_ms": 1743498026000, "category": "applaunch", "severity": "low", "process": "runningboardd", "pid": "2387", "subsystem": "com.apple.runningboard", "log_category": "default", "message": "Application com.google.Chrome launched with pid 5531", "raw_level": "default"}, {"ts": "2025-04-01T09:05:11+00:00", "ts_display": "2025-04-01 09:05:11", "ts_ms": 1743498311000, "category": "process", "severity": "low", "process": "launchd", "pid": "4404", "subsystem": "com.apple.launchd", "log_category": "default", "message": "Service com.apple.symptomsd spawned with pid 3291", "raw_level": "default"}, {"ts": "2025-04-01T09:08:26+00:00", "ts_display": "2025-04-01 09:08:26", "ts_ms": 1743498506000, "category": "network", "severity": "low", "process": "configd", "pid": "3693", "subsystem": "com.apple.network", "log_category": "default", "message": "New network interface utun2 (VPN) activated", "raw_level": "default"}, {"ts": "2025-04-01T09:09:22+00:00", "ts_display": "2025-04-01 09:09:22", "ts_ms": 1743498562000, "category": "sudo", "severity": "high", "process": "sudo", "pid": "871", "subsystem": "com.apple.security", "log_category": "default", "message": "daniel : TTY=ttys002 ; PWD=/var/log ; USER=root ; COMMAND=/usr/bin/tail -f system.log", "raw_level": "error"}, {"ts": "2025-04-01T09:10:53+00:00", "ts_display": "2025-04-01 09:10:53", "ts_ms": 1743498653000, "category": "auth", "severity": "medium", "process": "screensaver", "pid": "7016", "subsystem": "com.apple.authd", "log_category": "default", "message": "Screen unlocked by user daniel (uid=501)", "raw_level": "warning"}, {"ts": "2025-04-01T09:14:18+00:00", "ts_display": "2025-04-01 09:14:18", "ts_ms": 1743498858000, "category": "auth", "severity": "medium", "process": "screensaver", "pid": "9863", "subsystem": "com.apple.authd", "log_category": "default", "message": "Lock screen activated", "raw_level": "warning"}, {"ts": "2025-04-01T09:16:36+00:00", "ts_display": "2025-04-01 09:16:36", "ts_ms": 1743498996000, "category": "applaunch", "severity": "low", "process": "runningboardd", "pid": "9164", "subsystem": "com.apple.runningboard", "log_category": "default", "message": "Application com.apple.finder launched with pid 312", "raw_level": "default"}, {"ts": "2025-04-01T09:21:20+00:00", "ts_display": "2025-04-01 09:21:20", "ts_ms": 1743499280000, "category": "auth", "severity": "high", "process": "sshd", "pid": "4471", "subsystem": "com.apple.opendirectory", "log_category": "default", "message": "Invalid user admin from 185.220.101.47 port 52144", "raw_level": "error"}, {"ts": "2025-04-01T09:24:00+00:00", "ts_display": "2025-04-01 09:24:00", "ts_ms": 1743499440000, "category": "network", "severity": "high", "process": "socketfilterfw", "pid": "7223", "subsystem": "com.apple.alf", "log_category": "default", "message": "Deny com.apple.python3 connecting from 203.0.113.5:4444", "raw_level": "error"}, {"ts": "2025-04-01T09:24:11+00:00", "ts_display": "2025-04-01 09:24:11", "ts_ms": 1743499451000, "category": "sudo", "severity": "high", "process": "sudo", "pid": "4415", "subsystem": "com.apple.security", "log_category": "default", "message": "daniel : TTY=ttys002 ; PWD=/var/log ; USER=root ; COMMAND=/usr/bin/tail -f system.log", "raw_level": "error"}, {"ts": "2025-04-01T09:28:40+00:00", "ts_display": "2025-04-01 09:28:40", "ts_ms": 1743499720000, "category": "appfirewall", "severity": "medium", "process": "socketfilterfw", "pid": "1843", "subsystem": "com.apple.alf", "log_category": "default", "message": "Deny com.apple.nc connecting from 192.168.1.0/24", "raw_level": "warning"}, {"ts": "2025-04-01T09:30:08+00:00", "ts_display": "2025-04-01 09:30:08", "ts_ms": 1743499808000, "category": "process", "severity": "medium", "process": "kernel", "pid": "6226", "subsystem": "com.apple.kernel", "log_category": "default", "message": "Sandbox: curl(7823) deny(1) file-read-data /etc/passwd", "raw_level": "warning"}, {"ts": "2025-04-01T09:33:03+00:00", "ts_display": "2025-04-01 09:33:03", "ts_ms": 1743499983000, "category": "sudo", "severity": "high", "process": "sudo", "pid": "8105", "subsystem": "com.apple.security", "log_category": "default", "message": "TTY=ttys001 ; PWD=/Users/daniel ; USER=root ; COMMAND=/bin/bash", "raw_level": "error"}, {"ts": "2025-04-01T09:36:18+00:00", "ts_display": "2025-04-01 09:36:18", "ts_ms": 1743500178000, "category": "auth", "severity": "high", "process": "sshd", "pid": "5138", "subsystem": "com.apple.opendirectory", "log_category": "default", "message": "Invalid user admin from 185.220.101.47 port 52144", "raw_level": "error"}, {"ts": "2025-04-01T09:38:31+00:00", "ts_display": "2025-04-01 09:38:31", "ts_ms": 1743500311000, "category": "process", "severity": "low", "process": "launchd", "pid": "9395", "subsystem": "com.apple.launchd", "log_category": "default", "message": "Service com.apple.mdworker spawned", "raw_level": "default"}, {"ts": "2025-04-01T09:42:49+00:00", "ts_display": "2025-04-01 09:42:49", "ts_ms": 1743500569000, "category": "auth", "severity": "medium", "process": "screensaver", "pid": "1233", "subsystem": "com.apple.authd", "log_category": "default", "message": "Screen unlocked by user daniel (uid=501)", "raw_level": "warning"}, {"ts": "2025-04-01T09:44:04+00:00", "ts_display": "2025-04-01 09:44:04", "ts_ms": 1743500644000, "category": "appfirewall", "severity": "medium", "process": "socketfilterfw", "pid": "7887", "subsystem": "com.apple.alf", "log_category": "default", "message": "Deny com.apple.nc connecting from 192.168.1.0/24", "raw_level": "warning"}, {"ts": "2025-04-01T09:46:29+00:00", "ts_display": "2025-04-01 09:46:29", "ts_ms": 1743500789000, "category": "appfirewall", "severity": "medium", "process": "socketfilterfw", "pid": "8745", "subsystem": "com.apple.alf", "log_category": "default", "message": "Deny com.apple.nc connecting from 192.168.1.0/24", "raw_level": "warning"}, {"ts": "2025-04-01T09:51:15+00:00", "ts_display": "2025-04-01 09:51:15", "ts_ms": 1743501075000, "category": "network", "severity": "low", "process": "configd", "pid": "3395", "subsystem": "com.apple.network", "log_category": "default", "message": "DNS resolution: vpn.corp.example.com → 203.0.113.45", "raw_level": "default"}, {"ts": "2025-04-01T09:54:36+00:00", "ts_display": "2025-04-01 09:54:36", "ts_ms": 1743501276000, "category": "process", "severity": "medium", "process": "kernel", "pid": "7277", "subsystem": "com.apple.kernel", "log_category": "default", "message": "process xmrig[8821] exceeded CPU limit", "raw_level": "warning"}, {"ts": "2025-04-01T09:55:47+00:00", "ts_display": "2025-04-01 09:55:47", "ts_ms": 1743501347000, "category": "appfirewall", "severity": "medium", "process": "socketfilterfw", "pid": "4161", "subsystem": "com.apple.alf", "log_category": "default", "message": "Deny python3 outbound to 10.10.10.99:4444", "raw_level": "warning"}, {"ts": "2025-04-01T09:58:50+00:00", "ts_display": "2025-04-01 09:58:50", "ts_ms": 1743501530000, "category": "process", "severity": "low", "process": "launchd", "pid": "444", "subsystem": "com.apple.launchd", "log_category": "default", "message": "Service com.apple.mdworker spawned", "raw_level": "default"}, {"ts": "2025-04-01T10:00:52+00:00", "ts_display": "2025-04-01 10:00:52", "ts_ms": 1743501652000, "category": "appfirewall", "severity": "medium", "process": "socketfilterfw", "pid": "217", "subsystem": "com.apple.alf", "log_category": "default", "message": "Deny com.apple.nc connecting from 192.168.1.0/24", "raw_level": "warning"}, {"ts": "2025-04-01T10:01:32+00:00", "ts_display": "2025-04-01 10:01:32", "ts_ms": 1743501692000, "category": "auth", "severity": "medium", "process": "screensaver", "pid": "3850", "subsystem": "com.apple.authd", "log_category": "default", "message": "Authentication: touchid succeeded for user daniel", "raw_level": "warning"}, {"ts": "2025-04-01T10:04:31+00:00", "ts_display": "2025-04-01 10:04:31", "ts_ms": 1743501871000, "category": "auth", "severity": "medium", "process": "screensaver", "pid": "1260", "subsystem": "com.apple.authd", "log_category": "default", "message": "Screen unlocked by user daniel (uid=501)", "raw_level": "warning"}, {"ts": "2025-04-01T10:07:03+00:00", "ts_display": "2025-04-01 10:07:03", "ts_ms": 1743502023000, "category": "appfirewall", "severity": "medium", "process": "socketfilterfw", "pid": "8053", "subsystem": "com.apple.alf", "log_category": "default", "message": "Deny com.apple.nc connecting from 192.168.1.0/24", "raw_level": "warning"}, {"ts": "2025-04-01T10:08:20+00:00", "ts_display": "2025-04-01 10:08:20", "ts_ms": 1743502100000, "category": "process", "severity": "low", "process": "launchd", "pid": "9455", "subsystem": "com.apple.launchd", "log_category": "default", "message": "Service com.apple.symptomsd spawned with pid 3291", "raw_level": "default"}, {"ts": "2025-04-01T10:12:32+00:00", "ts_display": "2025-04-01 10:12:32", "ts_ms": 1743502352000, "category": "applaunch", "severity": "low", "process": "runningboardd", "pid": "6769", "subsystem": "com.apple.runningboard", "log_category": "default", "message": "Application com.google.Chrome launched with pid 5531", "raw_level": "default"}, {"ts": "2025-04-01T10:13:31+00:00", "ts_display": "2025-04-01 10:13:31", "ts_ms": 1743502411000, "category": "process", "severity": "low", "process": "launchd", "pid": "7162", "subsystem": "com.apple.launchd", "log_category": "default", "message": "Service com.apple.mdworker spawned", "raw_level": "default"}, {"ts": "2025-04-01T10:17:11+00:00", "ts_display": "2025-04-01 10:17:11", "ts_ms": 1743502631000, "category": "network", "severity": "high", "process": "socketfilterfw", "pid": "7751", "subsystem": "com.apple.alf", "log_category": "default", "message": "ALF: block outbound connection process=bash dst=198.51.100.7:9001", "raw_level": "error"}, {"ts": "2025-04-01T10:17:52+00:00", "ts_display": "2025-04-01 10:17:52", "ts_ms": 1743502672000, "category": "auth", "severity": "high", "process": "sshd", "pid": "6696", "subsystem": "com.apple.opendirectory", "log_category": "default", "message": "Invalid user admin from 185.220.101.47 port 52144", "raw_level": "error"}, {"ts": "2025-04-01T10:20:09+00:00", "ts_display": "2025-04-01 10:20:09", "ts_ms": 1743502809000, "category": "network", "severity": "high", "process": "socketfilterfw", "pid": "3239", "subsystem": "com.apple.alf", "log_category": "default", "message": "Deny com.apple.python3 connecting from 203.0.113.5:4444", "raw_level": "error"}, {"ts": "2025-04-01T10:24:08+00:00", "ts_display": "2025-04-01 10:24:08", "ts_ms": 1743503048000, "category": "process", "severity": "low", "process": "launchd", "pid": "2396", "subsystem": "com.apple.launchd", "log_category": "default", "message": "Service com.apple.symptomsd spawned with pid 3291", "raw_level": "default"}, {"ts": "2025-04-01T10:26:40+00:00", "ts_display": "2025-04-01 10:26:40", "ts_ms": 1743503200000, "category": "network", "severity": "low", "process": "configd", "pid": "7679", "subsystem": "com.apple.network", "log_category": "default", "message": "DNS resolution: vpn.corp.example.com → 203.0.113.45", "raw_level": "default"}, {"ts": "2025-04-01T10:30:36+00:00", "ts_display": "2025-04-01 10:30:36", "ts_ms": 1743503436000, "category": "process", "severity": "low", "process": "launchd", "pid": "9116", "subsystem": "com.apple.launchd", "log_category": "default", "message": "Service com.apple.mdworker spawned", "raw_level": "default"}, {"ts": "2025-04-01T10:35:22+00:00", "ts_display": "2025-04-01 10:35:22", "ts_ms": 1743503722000, "category": "auth", "severity": "medium", "process": "screensaver", "pid": "341", "subsystem": "com.apple.authd", "log_category": "default", "message": "Screen unlocked by user daniel (uid=501)", "raw_level": "warning"}, {"ts": "2025-04-01T10:36:57+00:00", "ts_display": "2025-04-01 10:36:57", "ts_ms": 1743503817000, "category": "auth", "severity": "medium", "process": "screensaver", "pid": "6758", "subsystem": "com.apple.authd", "log_category": "default", "message": "Screen unlocked by user daniel (uid=501)", "raw_level": "warning"}, {"ts": "2025-04-01T10:38:56+00:00", "ts_display": "2025-04-01 10:38:56", "ts_ms": 1743503936000, "category": "applaunch", "severity": "low", "process": "runningboardd", "pid": "6670", "subsystem": "com.apple.runningboard", "log_category": "default", "message": "Application com.burpsuit.BurpSuitePro launched with pid 9021", "raw_level": "default"}, {"ts": "2025-04-01T10:42:20+00:00", "ts_display": "2025-04-01 10:42:20", "ts_ms": 1743504140000, "category": "auth", "severity": "high", "process": "sshd", "pid": "135", "subsystem": "com.apple.opendirectory", "log_category": "default", "message": "Failed password for invalid user root from 45.142.212.100 port 49832", "raw_level": "error"}, {"ts": "2025-04-01T10:46:22+00:00", "ts_display": "2025-04-01 10:46:22", "ts_ms": 1743504382000, "category": "network", "severity": "low", "process": "configd", "pid": "4773", "subsystem": "com.apple.network", "log_category": "default", "message": "Interface en0 link state changed to active", "raw_level": "default"}, {"ts": "2025-04-01T10:47:51+00:00", "ts_display": "2025-04-01 10:47:51", "ts_ms": 1743504471000, "category": "network", "severity": "low", "process": "configd", "pid": "3211", "subsystem": "com.apple.network", "log_category": "default", "message": "New network interface utun2 (VPN) activated", "raw_level": "default"}, {"ts": "2025-04-01T10:48:30+00:00", "ts_display": "2025-04-01 10:48:30", "ts_ms": 1743504510000, "category": "process", "severity": "medium", "process": "kernel", "pid": "9589", "subsystem": "com.apple.kernel", "log_category": "default", "message": "Sandbox: curl(7823) deny(1) file-read-data /etc/passwd", "raw_level": "warning"}, {"ts": "2025-04-01T10:51:20+00:00", "ts_display": "2025-04-01 10:51:20", "ts_ms": 1743504680000, "category": "appfirewall", "severity": "medium", "process": "socketfilterfw", "pid": "1036", "subsystem": "com.apple.alf", "log_category": "default", "message": "Deny com.apple.nc connecting from 192.168.1.0/24", "raw_level": "warning"}, {"ts": "2025-04-01T10:55:34+00:00", "ts_display": "2025-04-01 10:55:34", "ts_ms": 1743504934000, "category": "auth", "severity": "high", "process": "sshd", "pid": "8338", "subsystem": "com.apple.opendirectory", "log_category": "default", "message": "AUDIT: authentication succeeded user=daniel", "raw_level": "error"}, {"ts": "2025-04-01T10:56:13+00:00", "ts_display": "2025-04-01 10:56:13", "ts_ms": 1743504973000, "category": "appfirewall", "severity": "medium", "process": "socketfilterfw", "pid": "8420", "subsystem": "com.apple.alf", "log_category": "default", "message": "Deny com.apple.nc connecting from 192.168.1.0/24", "raw_level": "warning"}, {"ts": "2025-04-01T10:56:58+00:00", "ts_display": "2025-04-01 10:56:58", "ts_ms": 1743505018000, "category": "auth", "severity": "medium", "process": "screensaver", "pid": "9849", "subsystem": "com.apple.authd", "log_category": "default", "message": "Screen unlocked by user daniel (uid=501)", "raw_level": "warning"}, {"ts": "2025-04-01T10:59:08+00:00", "ts_display": "2025-04-01 10:59:08", "ts_ms": 1743505148000, "category": "auth", "severity": "medium", "process": "screensaver", "pid": "6715", "subsystem": "com.apple.authd", "log_category": "default", "message": "Authentication: touchid succeeded for user daniel", "raw_level": "warning"}, {"ts": "2025-04-01T11:01:24+00:00", "ts_display": "2025-04-01 11:01:24", "ts_ms": 1743505284000, "category": "auth", "severity": "medium", "process": "screensaver", "pid": "9585", "subsystem": "com.apple.authd", "log_category": "default", "message": "Authentication: touchid succeeded for user daniel", "raw_level": "warning"}, {"ts": "2025-04-01T11:02:15+00:00", "ts_display": "2025-04-01 11:02:15", "ts_ms": 1743505335000, "category": "auth", "severity": "high", "process": "sshd", "pid": "6968", "subsystem": "com.apple.opendirectory", "log_category": "default", "message": "AUDIT: authentication succeeded user=daniel", "raw_level": "error"}, {"ts": "2025-04-01T11:04:38+00:00", "ts_display": "2025-04-01 11:04:38", "ts_ms": 1743505478000, "category": "appfirewall", "severity": "medium", "process": "socketfilterfw", "pid": "3446", "subsystem": "com.apple.alf", "log_category": "default", "message": "Deny python3 outbound to 10.10.10.99:4444", "raw_level": "warning"}, {"ts": "2025-04-01T11:07:03+00:00", "ts_display": "2025-04-01 11:07:03", "ts_ms": 1743505623000, "category": "network", "severity": "high", "process": "socketfilterfw", "pid": "6584", "subsystem": "com.apple.alf", "log_category": "default", "message": "Allow curl connecting to 93.184.216.34:443", "raw_level": "error"}, {"ts": "2025-04-01T11:11:07+00:00", "ts_display": "2025-04-01 11:11:07", "ts_ms": 1743505867000, "category": "sudo", "severity": "high", "process": "sudo", "pid": "5280", "subsystem": "com.apple.security", "log_category": "default", "message": "TTY=ttys001 ; PWD=/etc ; USER=root ; COMMAND=/bin/cat shadow", "raw_level": "error"}, {"ts": "2025-04-01T11:15:11+00:00", "ts_display": "2025-04-01 11:15:11", "ts_ms": 1743506111000, "category": "auth", "severity": "medium", "process": "screensaver", "pid": "9324", "subsystem": "com.apple.authd", "log_category": "default", "message": "Screen unlocked by user daniel (uid=501)", "raw_level": "warning"}, {"ts": "2025-04-01T11:19:56+00:00", "ts_display": "2025-04-01 11:19:56", "ts_ms": 1743506396000, "category": "auth", "severity": "medium", "process": "screensaver", "pid": "3592", "subsystem": "com.apple.authd", "log_category": "default", "message": "Screen unlocked by user daniel (uid=501)", "raw_level": "warning"}, {"ts": "2025-04-01T11:21:13+00:00", "ts_display": "2025-04-01 11:21:13", "ts_ms": 1743506473000, "category": "appfirewall", "severity": "medium", "process": "socketfilterfw", "pid": "5818", "subsystem": "com.apple.alf", "log_category": "default", "message": "Deny python3 outbound to 10.10.10.99:4444", "raw_level": "warning"}, {"ts": "2025-04-01T11:24:32+00:00", "ts_display": "2025-04-01 11:24:32", "ts_ms": 1743506672000, "category": "auth", "severity": "medium", "process": "screensaver", "pid": "4769", "subsystem": "com.apple.authd", "log_category": "default", "message": "Screen unlocked by user daniel (uid=501)", "raw_level": "warning"}, {"ts": "2025-04-01T11:29:20+00:00", "ts_display": "2025-04-01 11:29:20", "ts_ms": 1743506960000, "category": "sudo", "severity": "high", "process": "sudo", "pid": "5056", "subsystem": "com.apple.security", "log_category": "default", "message": "daniel : TTY=ttys002 ; PWD=/var/log ; USER=root ; COMMAND=/usr/bin/tail -f system.log", "raw_level": "error"}, {"ts": "2025-04-01T11:34:13+00:00", "ts_display": "2025-04-01 11:34:13", "ts_ms": 1743507253000, "category": "appfirewall", "severity": "medium", "process": "socketfilterfw", "pid": "5005", "subsystem": "com.apple.alf", "log_category": "default", "message": "Deny com.apple.nc connecting from 192.168.1.0/24", "raw_level": "warning"}, {"ts": "2025-04-01T11:36:38+00:00", "ts_display": "2025-04-01 11:36:38", "ts_ms": 1743507398000, "category": "auth", "severity": "medium", "process": "screensaver", "pid": "1991", "subsystem": "com.apple.authd", "log_category": "default", "message": "Screen unlocked by user daniel (uid=501)", "raw_level": "warning"}, {"ts": "2025-04-01T11:41:31+00:00", "ts_display": "2025-04-01 11:41:31", "ts_ms": 1743507691000, "category": "auth", "severity": "medium", "process": "screensaver", "pid": "2646", "subsystem": "com.apple.authd", "log_category": "default", "message": "Authentication: touchid succeeded for user daniel", "raw_level": "warning"}, {"ts": "2025-04-01T11:43:28+00:00", "ts_display": "2025-04-01 11:43:28", "ts_ms": 1743507808000, "category": "process", "severity": "medium", "process": "kernel", "pid": "5717", "subsystem": "com.apple.kernel", "log_category": "default", "message": "Sandbox: python3(4421) deny(1) network-outbound 203.0.113.5:4444", "raw_level": "warning"}, {"ts": "2025-04-01T11:47:56+00:00", "ts_display": "2025-04-01 11:47:56", "ts_ms": 1743508076000, "category": "process", "severity": "low", "process": "launchd", "pid": "8104", "subsystem": "com.apple.launchd", "log_category": "default", "message": "com.apple.CrashReporter spawned with pid 2341", "raw_level": "default"}, {"ts": "2025-04-01T11:48:53+00:00", "ts_display": "2025-04-01 11:48:53", "ts_ms": 1743508133000, "category": "process", "severity": "medium", "process": "kernel", "pid": "7039", "subsystem": "com.apple.kernel", "log_category": "default", "message": "process suspicious_binary[9821] exceeded memory limit (512 MB)", "raw_level": "warning"}, {"ts": "2025-04-01T11:49:04+00:00", "ts_display": "2025-04-01 11:49:04", "ts_ms": 1743508144000, "category": "process", "severity": "medium", "process": "kernel", "pid": "5564", "subsystem": "com.apple.kernel", "log_category": "default", "message": "process suspicious_binary[9821] exceeded memory limit (512 MB)", "raw_level": "warning"}, {"ts": "2025-04-01T11:50:36+00:00", "ts_display": "2025-04-01 11:50:36", "ts_ms": 1743508236000, "category": "sudo", "severity": "high", "process": "sudo", "pid": "7339", "subsystem": "com.apple.security", "log_category": "default", "message": "TTY=ttys001 ; PWD=/etc ; USER=root ; COMMAND=/bin/cat shadow", "raw_level": "error"}, {"ts": "2025-04-01T11:54:24+00:00", "ts_display": "2025-04-01 11:54:24", "ts_ms": 1743508464000, "category": "appfirewall", "severity": "medium", "process": "socketfilterfw", "pid": "9289", "subsystem": "com.apple.alf", "log_category": "default", "message": "Allow com.apple.curl to 1.1.1.1:443", "raw_level": "warning"}, {"ts": "2025-04-01T11:55:12+00:00", "ts_display": "2025-04-01 11:55:12", "ts_ms": 1743508512000, "category": "auth", "severity": "high", "process": "sshd", "pid": "2542", "subsystem": "com.apple.opendirectory", "log_category": "default", "message": "Invalid user admin from 185.220.101.47 port 52144", "raw_level": "error"}, {"ts": "2025-04-01T11:58:31+00:00", "ts_display": "2025-04-01 11:58:31", "ts_ms": 1743508711000, "category": "appfirewall", "severity": "medium", "process": "socketfilterfw", "pid": "9643", "subsystem": "com.apple.alf", "log_category": "default", "message": "Deny com.apple.nc connecting from 192.168.1.0/24", "raw_level": "warning"}, {"ts": "2025-04-01T12:02:21+00:00", "ts_display": "2025-04-01 12:02:21", "ts_ms": 1743508941000, "category": "appfirewall", "severity": "medium", "process": "socketfilterfw", "pid": "2188", "subsystem": "com.apple.alf", "log_category": "default", "message": "Deny com.apple.nc connecting from 192.168.1.0/24", "raw_level": "warning"}, {"ts": "2025-04-01T12:05:37+00:00", "ts_display": "2025-04-01 12:05:37", "ts_ms": 1743509137000, "category": "auth", "severity": "high", "process": "sshd", "pid": "753", "subsystem": "com.apple.opendirectory", "log_category": "default", "message": "Accepted publickey for daniel from 10.0.1.5 port 54210 ssh2", "raw_level": "error"}, {"ts": "2025-04-01T12:07:54+00:00", "ts_display": "2025-04-01 12:07:54", "ts_ms": 1743509274000, "category": "network", "severity": "high", "process": "socketfilterfw", "pid": "1784", "subsystem": "com.apple.alf", "log_category": "default", "message": "Allow curl connecting to 93.184.216.34:443", "raw_level": "error"}, {"ts": "2025-04-01T12:09:23+00:00", "ts_display": "2025-04-01 12:09:23", "ts_ms": 1743509363000, "category": "network", "severity": "high", "process": "socketfilterfw", "pid": "3978", "subsystem": "com.apple.alf", "log_category": "default", "message": "ALF: block outbound connection process=bash dst=198.51.100.7:9001", "raw_level": "error"}, {"ts": "2025-04-01T12:13:04+00:00", "ts_display": "2025-04-01 12:13:04", "ts_ms": 1743509584000, "category": "sudo", "severity": "high", "process": "sudo", "pid": "506", "subsystem": "com.apple.security", "log_category": "default", "message": "TTY=ttys003 ; PWD=/tmp ; USER=root ; COMMAND=/usr/bin/python3 exploit.py", "raw_level": "error"}, {"ts": "2025-04-01T12:16:44+00:00", "ts_display": "2025-04-01 12:16:44", "ts_ms": 1743509804000, "category": "sudo", "severity": "high", "process": "sudo", "pid": "4165", "subsystem": "com.apple.security", "log_category": "default", "message": "TTY=ttys001 ; PWD=/etc ; USER=root ; COMMAND=/bin/cat shadow", "raw_level": "error"}, {"ts": "2025-04-01T12:17:49+00:00", "ts_display": "2025-04-01 12:17:49", "ts_ms": 1743509869000, "category": "process", "severity": "medium", "process": "kernel", "pid": "6367", "subsystem": "com.apple.kernel", "log_category": "default", "message": "Sandbox: curl(7823) deny(1) file-read-data /etc/passwd", "raw_level": "warning"}, {"ts": "2025-04-01T12:19:52+00:00", "ts_display": "2025-04-01 12:19:52", "ts_ms": 1743509992000, "category": "auth", "severity": "high", "process": "sshd", "pid": "3369", "subsystem": "com.apple.opendirectory", "log_category": "default", "message": "authentication failed: -25293 user: root", "raw_level": "error"}, {"ts": "2025-04-01T12:22:38+00:00", "ts_display": "2025-04-01 12:22:38", "ts_ms": 1743510158000, "category": "applaunch", "severity": "low", "process": "runningboardd", "pid": "3828", "subsystem": "com.apple.runningboard", "log_category": "default", "message": "Application com.wireshark.wireshark launched with pid 8821", "raw_level": "default"}, {"ts": "2025-04-01T12:24:26+00:00", "ts_display": "2025-04-01 12:24:26", "ts_ms": 1743510266000, "category": "process", "severity": "low", "process": "launchd", "pid": "6628", "subsystem": "com.apple.launchd", "log_category": "default", "message": "Service com.apple.mdworker spawned", "raw_level": "default"}, {"ts": "2025-04-01T12:25:11+00:00", "ts_display": "2025-04-01 12:25:11", "ts_ms": 1743510311000, "category": "network", "severity": "high", "process": "socketfilterfw", "pid": "4673", "subsystem": "com.apple.alf", "log_category": "default", "message": "Deny nc(2342) connecting from 10.0.1.99:31337", "raw_level": "error"}, {"ts": "2025-04-01T12:29:55+00:00", "ts_display": "2025-04-01 12:29:55", "ts_ms": 1743510595000, "category": "network", "severity": "high", "process": "socketfilterfw", "pid": "5525", "subsystem": "com.apple.alf", "log_category": "default", "message": "ALF: block outbound connection process=bash dst=198.51.100.7:9001", "raw_level": "error"}, {"ts": "2025-04-01T12:32:18+00:00", "ts_display": "2025-04-01 12:32:18", "ts_ms": 1743510738000, "category": "auth", "severity": "high", "process": "sshd", "pid": "3025", "subsystem": "com.apple.opendirectory", "log_category": "default", "message": "Invalid user admin from 185.220.101.47 port 52144", "raw_level": "error"}, {"ts": "2025-04-01T12:33:23+00:00", "ts_display": "2025-04-01 12:33:23", "ts_ms": 1743510803000, "category": "process", "severity": "medium", "process": "kernel", "pid": "9874", "subsystem": "com.apple.kernel", "log_category": "default", "message": "process suspicious_binary[9821] exceeded memory limit (512 MB)", "raw_level": "warning"}, {"ts": "2025-04-01T12:36:13+00:00", "ts_display": "2025-04-01 12:36:13", "ts_ms": 1743510973000, "category": "network", "severity": "low", "process": "configd", "pid": "7249", "subsystem": "com.apple.network", "log_category": "default", "message": "Interface en0 link state changed to active", "raw_level": "default"}, {"ts": "2025-04-01T12:39:40+00:00", "ts_display": "2025-04-01 12:39:40", "ts_ms": 1743511180000, "category": "appfirewall", "severity": "medium", "process": "socketfilterfw", "pid": "9546", "subsystem": "com.apple.alf", "log_category": "default", "message": "Deny com.apple.nc connecting from 192.168.1.0/24", "raw_level": "warning"}, {"ts": "2025-04-01T12:40:12+00:00", "ts_display": "2025-04-01 12:40:12", "ts_ms": 1743511212000, "category": "process", "severity": "low", "process": "launchd", "pid": "7244", "subsystem": "com.apple.launchd", "log_category": "default", "message": "com.apple.CrashReporter spawned with pid 2341", "raw_level": "default"}, {"ts": "2025-04-01T12:44:57+00:00", "ts_display": "2025-04-01 12:44:57", "ts_ms": 1743511497000, "category": "auth", "severity": "high", "process": "sshd", "pid": "3328", "subsystem": "com.apple.opendirectory", "log_category": "default", "message": "AUDIT: authentication succeeded user=daniel", "raw_level": "error"}, {"ts": "2025-04-01T12:45:42+00:00", "ts_display": "2025-04-01 12:45:42", "ts_ms": 1743511542000, "category": "network", "severity": "high", "process": "socketfilterfw", "pid": "5509", "subsystem": "com.apple.alf", "log_category": "default", "message": "ALF: block outbound connection process=bash dst=198.51.100.7:9001", "raw_level": "error"}, {"ts": "2025-04-01T12:48:25+00:00", "ts_display": "2025-04-01 12:48:25", "ts_ms": 1743511705000, "category": "network", "severity": "high", "process": "socketfilterfw", "pid": "8408", "subsystem": "com.apple.alf", "log_category": "default", "message": "Deny com.apple.python3 connecting from 203.0.113.5:4444", "raw_level": "error"}, {"ts": "2025-04-01T12:51:22+00:00", "ts_display": "2025-04-01 12:51:22", "ts_ms": 1743511882000, "category": "process", "severity": "medium", "process": "kernel", "pid": "6692", "subsystem": "com.apple.kernel", "log_category": "default", "message": "process xmrig[8821] exceeded CPU limit", "raw_level": "warning"}, {"ts": "2025-04-01T12:53:10+00:00", "ts_display": "2025-04-01 12:53:10", "ts_ms": 1743511990000, "category": "process", "severity": "medium", "process": "kernel", "pid": "6988", "subsystem": "com.apple.kernel", "log_category": "default", "message": "Sandbox: curl(7823) deny(1) file-read-data /etc/passwd", "raw_level": "warning"}, {"ts": "2025-04-01T12:55:54+00:00", "ts_display": "2025-04-01 12:55:54", "ts_ms": 1743512154000, "category": "network", "severity": "low", "process": "configd", "pid": "6753", "subsystem": "com.apple.network", "log_category": "default", "message": "DNS resolution: vpn.corp.example.com → 203.0.113.45", "raw_level": "default"}, {"ts": "2025-04-01T12:58:39+00:00", "ts_display": "2025-04-01 12:58:39", "ts_ms": 1743512319000, "category": "appfirewall", "severity": "medium", "process": "socketfilterfw", "pid": "4800", "subsystem": "com.apple.alf", "log_category": "default", "message": "Deny com.apple.nc connecting from 192.168.1.0/24", "raw_level": "warning"}, {"ts": "2025-04-01T13:01:33+00:00", "ts_display": "2025-04-01 13:01:33", "ts_ms": 1743512493000, "category": "process", "severity": "low", "process": "launchd", "pid": "7718", "subsystem": "com.apple.launchd", "log_category": "default", "message": "Process /usr/sbin/cfprefsd spawned (pid: 1842)", "raw_level": "default"}, {"ts": "2025-04-01T13:03:32+00:00", "ts_display": "2025-04-01 13:03:32", "ts_ms": 1743512612000, "category": "applaunch", "severity": "low", "process": "runningboardd", "pid": "8475", "subsystem": "com.apple.runningboard", "log_category": "default", "message": "Application com.burpsuit.BurpSuitePro launched with pid 9021", "raw_level": "default"}, {"ts": "2025-04-01T13:04:25+00:00", "ts_display": "2025-04-01 13:04:25", "ts_ms": 1743512665000, "category": "applaunch", "severity": "low", "process": "runningboardd", "pid": "4749", "subsystem": "com.apple.runningboard", "log_category": "default", "message": "Application com.google.Chrome launched with pid 5531", "raw_level": "default"}, {"ts": "2025-04-01T13:07:26+00:00", "ts_display": "2025-04-01 13:07:26", "ts_ms": 1743512846000, "category": "appfirewall", "severity": "medium", "process": "socketfilterfw", "pid": "1630", "subsystem": "com.apple.alf", "log_category": "default", "message": "Allow com.apple.curl to 1.1.1.1:443", "raw_level": "warning"}, {"ts": "2025-04-01T13:09:31+00:00", "ts_display": "2025-04-01 13:09:31", "ts_ms": 1743512971000, "category": "process", "severity": "low", "process": "launchd", "pid": "3362", "subsystem": "com.apple.launchd", "log_category": "default", "message": "com.apple.CrashReporter spawned with pid 2341", "raw_level": "default"}];
+const CATEGORIES = {"process": {"label": "Process", "color": "#7c6af7"}, "auth": {"label": "Auth / Logon", "color": "#f05d5d"}, "network": {"label": "Network", "color": "#3bc9c9"}, "applaunch": {"label": "App Launch", "color": "#f5a623"}, "sudo": {"label": "Sudo / Privesc", "color": "#ff6b35"}, "appfirewall": {"label": "App Firewall", "color": "#4caf8a"}};
+
+let activeCategories = new Set(Object.keys(CATEGORIES));
+let searchQuery = '';
+let sevFilter = 'all';
+let sortOrder = 'asc';
+let limitCount = 200;
+
+// ── Build stats bar ──────────────────────────────────────────────────────────
+function buildStatsBar() {
+  const bar = document.getElementById('stats-bar');
+  const counts = {};
+  for (const e of ALL_EVENTS) counts[e.category] = (counts[e.category] || 0) + 1;
+
+  document.getElementById('total-count').textContent = ALL_EVENTS.length.toLocaleString();
+
+  for (const [catId, cat] of Object.entries(CATEGORIES)) {
+    const pill = document.createElement('div');
+    pill.className = 'stat-pill active';
+    pill.style.setProperty('--pill-color', cat.color);
+    pill.dataset.cat = catId;
+    pill.innerHTML = `<div class="stat-dot"></div><span class="stat-count">${(counts[catId] || 0).toLocaleString()}</span><span class="stat-label">&nbsp;${cat.label}</span>`;
+    pill.addEventListener('click', () => toggleCategory(catId, pill));
+    bar.appendChild(pill);
+  }
+}
+
+function toggleCategory(catId, pill) {
+  if (activeCategories.has(catId)) {
+    activeCategories.delete(catId);
+    pill.classList.remove('active');
+  } else {
+    activeCategories.add(catId);
+    pill.classList.add('active');
+  }
+  render();
+}
+
+// ── Filter + render ───────────────────────────────────────────────────────────
+function getFiltered() {
+  let events = ALL_EVENTS.filter(e => {
+    if (!activeCategories.has(e.category)) return false;
+    if (sevFilter !== 'all' && e.severity !== sevFilter) return false;
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      return e.message.toLowerCase().includes(q) ||
+             (e.process||'').toLowerCase().includes(q) ||
+             (e.subsystem||'').toLowerCase().includes(q) ||
+             (e.pid||'').includes(q);
+    }
+    return true;
+  });
+
+  events = events.slice().sort((a, b) =>
+    sortOrder === 'asc' ? a.ts_ms - b.ts_ms : b.ts_ms - a.ts_ms
+  );
+
+  if (limitCount > 0) events = events.slice(0, limitCount);
+  return events;
+}
+
+function render() {
+  const events = getFiltered();
+  const container = document.getElementById('events-container');
+  const empty = document.getElementById('empty-state');
+  const resultCount = document.getElementById('result-count');
+  const timeRange = document.getElementById('time-range-info');
+
+  container.innerHTML = '';
+
+  if (events.length === 0) {
+    empty.style.display = 'block';
+    resultCount.textContent = '0 events';
+    return;
+  }
+  empty.style.display = 'none';
+  resultCount.textContent = `${events.length.toLocaleString()} event${events.length !== 1 ? 's' : ''}`;
+
+  if (events.length >= 2) {
+    timeRange.textContent = `${events[0].ts_display} → ${events[events.length-1].ts_display}`;
+  }
+
+  // Set overall range display
+  if (ALL_EVENTS.length >= 2) {
+    const sorted = ALL_EVENTS.slice().sort((a,b) => a.ts_ms - b.ts_ms);
+    document.getElementById('range-display').textContent =
+      sorted[0].ts_display + ' → ' + sorted[sorted.length-1].ts_display;
+  }
+
+  const frag = document.createDocumentFragment();
+
+  for (const e of events) {
+    const cat = CATEGORIES[e.category] || { label: e.category, color: '#888' };
+    const color = cat.color;
+
+    const row = document.createElement('div');
+    row.className = 'event-row';
+
+    const node = document.createElement('div');
+    node.className = 'event-node';
+    node.innerHTML = `<div class="event-dot" style="--dot-color:${color}"></div>`;
+
+    const card = document.createElement('div');
+    card.className = 'event-card';
+    card.style.setProperty('--dot-color', color);
+
+    const sevClass = e.severity === 'high' ? 'sev-high' : e.severity === 'medium' ? 'sev-medium' : 'sev-low';
+    const procStr = e.process ? `<span class="event-proc">${esc(e.process)}</span>` : '';
+    const pidStr  = e.pid     ? `<span class="event-pid">[${esc(e.pid)}]</span>` : '';
+
+    card.innerHTML = `
+      <div class="event-header">
+        <span class="event-ts">${esc(e.ts_display)}</span>
+        <span class="event-badge" style="--badge-color:${color}">${esc(cat.label)}</span>
+        ${procStr}
+        ${pidStr}
+        <span class="severity-dot ${sevClass}" title="severity: ${e.severity}"></span>
+      </div>
+      <div class="event-msg">${esc(e.message)}</div>
+      <div class="event-detail">
+        <div class="detail-grid">
+          <span class="detail-key">timestamp</span><span class="detail-val">${esc(e.ts)}</span>
+          <span class="detail-key">category</span><span class="detail-val">${esc(cat.label)} (${esc(e.category)})</span>
+          <span class="detail-key">severity</span><span class="detail-val">${esc(e.severity)} (${esc(e.raw_level)})</span>
+          <span class="detail-key">process</span><span class="detail-val">${esc(e.process || '—')}</span>
+          <span class="detail-key">pid</span><span class="detail-val">${esc(e.pid || '—')}</span>
+          <span class="detail-key">subsystem</span><span class="detail-val">${esc(e.subsystem || '—')}</span>
+          <span class="detail-key">log category</span><span class="detail-val">${esc(e.log_category || '—')}</span>
+        </div>
+        <div class="detail-msg">${esc(e.message)}</div>
+      </div>
+    `;
+
+    card.addEventListener('click', () => card.classList.toggle('expanded'));
+
+    row.appendChild(node);
+    row.appendChild(card);
+    frag.appendChild(row);
+  }
+
+  container.appendChild(frag);
+}
+
+function esc(s) {
+  if (!s) return '';
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function clearFilters() {
+  document.getElementById('search').value = '';
+  document.getElementById('sev-filter').value = 'all';
+  document.getElementById('sort-order').value = 'asc';
+  document.getElementById('limit-select').value = '200';
+  searchQuery = '';
+  sevFilter = 'all';
+  sortOrder = 'asc';
+  limitCount = 200;
+  activeCategories = new Set(Object.keys(CATEGORIES));
+  document.querySelectorAll('.stat-pill').forEach(p => p.classList.add('active'));
+  render();
+}
+
+// ── Event listeners ───────────────────────────────────────────────────────────
+let searchTimer;
+document.getElementById('search').addEventListener('input', e => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { searchQuery = e.target.value.trim(); render(); }, 200);
+});
+
+document.getElementById('sev-filter').addEventListener('change', e => { sevFilter = e.target.value; render(); });
+document.getElementById('sort-order').addEventListener('change', e => { sortOrder = e.target.value; render(); });
+document.getElementById('limit-select').addEventListener('change', e => { limitCount = parseInt(e.target.value); render(); });
+
+buildStatsBar();
+render();
+</script>
+</body>
+</html>
